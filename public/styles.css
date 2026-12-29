@@ -162,3 +162,5 @@ legend{font:700 17px "Plus Jakarta Sans",sans-serif;padding:0;margin-bottom:10px
 .addst input,.addst select{min-height:40px;border:1.5px solid var(--line);border-radius:9px;background:var(--card);padding:6px 9px}.addst input{flex:1 1 200px}.addst label{display:flex;gap:8px;align-items:center}
 dialog.mid{width:min(620px,calc(100% - 20px))}.acts{display:flex;gap:8px;justify-content:flex-end}#xl .lf{overflow:auto}.lf label.filebtn{display:inline-flex}
 .xres{max-height:50vh;overflow:auto;display:grid;gap:8px;font-size:14px}.xres h3{font-size:15px}.xres ul{margin:0;padding-left:20px;display:grid;gap:5px}.xres small{display:block;color:var(--soft)}
+.mv{font-size:12px;line-height:1.35;color:var(--ink);border-left:3px solid var(--brand-2);padding-left:7px}.dh .mv{font-size:13.5px;margin-top:8px}
+.teamf{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.teamf [aria-pressed=true]{border-color:var(--accent)}.imp{max-height:320px;overflow:auto}

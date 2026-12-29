@@ -33,7 +33,8 @@ Step nào không cần thì chọn *Cancel* (N/A trong Excel cũng thành *Cance
 ## Status tự động
 
 - **Mốc là ngày PD&D handover.** Lên kệ dự kiến = handover + 72 ngày. **Kịp bán từ** = tháng đầu tiên có ngày 1 không sớm hơn ngày đó.
-- **Cột của thẻ** = tháng kịp bán (PD&D sớm hơn Sales thì nằm ở tháng Sales muốn). Đổi sang "Cột: tháng Sales muốn" để xem hoặc kéo thẻ theo kế hoạch của Sales.
+- **Cột của thẻ** = tháng Sales plan (Target Launch Date). Thẻ không tự nhảy khi trễ; chỉ đổi cột khi có team kéo thẻ (hoặc đổi *Tháng trên board*). Sales plan vẫn giữ nguyên, thẻ ghi team, người và ngày dời.
+- **Team nào làm thay đổi so với Sales plan** (trang Tiến độ): mọi lần dời thẻ, On Hold, đổi ngày handover, đổi Sales plan, kèm team, người và mức ảnh hưởng.
 - **So với Sales** = số ngày lên kệ sau ngày 1 của Target Launch Date.
 - **Schedule status** so PD&D với chính ngày PD&D hẹn: *Delayed* (quá ngày handover), *At Risk* (có step quá deadline; step chưa đụng tới nhưng nằm trước step hiện tại thì coi như đã qua, hoặc PD&D tự báo), *Chưa có ngày*, *On Track*, *Đã handover*, *On Hold*.
 - **Thứ tự thẻ**: chuỗi Priority trong tab Meeting Notes (`[Mar] - 01`…), sau đó theo Sale Priority, rồi idea code.

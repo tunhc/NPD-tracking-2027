@@ -75,6 +75,10 @@ create table npd_projects (
   market_size        text,
   priority_seq       text,           -- '[Mar] - 02': the order cards are sorted in
   on_hold            boolean not null default false,
+  -- Where a team put the card when that differs from the Sales plan (target_launch), and who last moved or held it
+  board_month        date check (board_month between '2027-03-01' and '2027-12-31'),
+  moved_by           text,
+  moved_at           timestamptz,
   archived           boolean not null default false,
   image              text check (image is null or (image like 'data:image/jpeg;base64,%' and length(image) < 200000)),
   image_rev          int not null default 0,
@@ -132,7 +136,7 @@ declare
     'platform','packaging_tier','channel','sale_priority','sales_request_date','target_launch','actual_launch','sale_pic',
     'ref_link','proposed_solution','pdd_comment','sku_qty','impl_priority','pdd_pic','pdd_start','handover_target',
     'handover_actual','risk_flag','ba_report','document_link','comments','mail_title','my_comment','my_priority','market_size','priority_seq',
-    'on_hold','archived','image'];
+    'on_hold','board_month','archived','image'];
   before jsonb; patch jsonb; cols text; pid bigint := p_id; diff jsonb; code int;
 begin
   select jsonb_object_agg(key, case when value = '""'::jsonb then 'null'::jsonb else value end) into patch
@@ -158,6 +162,10 @@ begin
   execute format('update public.npd_projects p set (%1$s) = (select %1$s from jsonb_populate_record(p, $1)),
     updated_at = now(), image_rev = image_rev + $3 where id = $2', cols)
     using patch, pid, (patch ? 'image')::int;
+
+  update public.npd_projects p set moved_by = split_part(e,'@',1) || ' · ' || p_team, moved_at = now()
+    where id = pid and p_id is not null and (p.on_hold is distinct from (before->>'on_hold')::boolean
+      or p.board_month is distinct from (before->>'board_month')::date);
 
   -- Actual handover date and the "PD Handover" step are one fact
   if patch ? 'handover_actual' then

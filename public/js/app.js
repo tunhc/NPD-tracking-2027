@@ -2,7 +2,7 @@ import * as api from './api.js';
 import { readXlsx } from './xlsx.js';
 import {
   MONTHS, ACTIVITY, TEAMS, STEP_STATUS, SCHED, LEAD_DAYS,
-  evaluate, monthOf, monthLabel, dateLabel, lastDay, requiredHandover, sellFrom, stepsOf, byPriority, priorityRank,
+  evaluate, monthOf, monthLabel, dateLabel, lastDay, daysBetween, requiredHandover, sellFrom, stepsOf, byPriority, priorityRank, boardMonth, moved, movePatch,
 } from './logic.js';
 
 const $ = id => document.getElementById(id);
@@ -96,7 +96,6 @@ function login(next) {
 
 /* ---------- filters ---------- */
 const F = { q: $('fq'), pl: $('fpl'), sched: $('fsched'), act: $('fact'), gap: $('fgap') };
-const VIEW = $('fview'); // which date places a card in a month
 function fillFilters() {
   const keep = Object.fromEntries(Object.entries(F).map(([k, el]) => [k, el.value]));
   const opt = (v, l = v) => `<option value="${esc(v)}">${esc(l)}</option>`;
@@ -125,24 +124,25 @@ function render() {
   document.querySelectorAll('[data-page]').forEach(a => (a.dataset.page === page() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const vis = rows.filter(r => visible(r));
   $('count').textContent = vis.length === rows.length ? `${rows.length} sản phẩm` : `${vis.length}/${rows.length} sản phẩm`;
-  VIEW.hidden = page() !== 'board';
   $('fclear').hidden = !Object.values(F).some(el => el.value);
   if (!rows.length) { M.innerHTML = emptyHTML(); return; }
   const old = $('main').firstElementChild, pos = old ? [old.scrollLeft, old.scrollTop, old.className] : null;
   $('main').innerHTML = page() === 'board' ? boardHTML(vis) : overviewHTML(vis);
+  if (page() === 'overview') loadImpact();
   const now = $('main').firstElementChild;
   if (pos && now.className === pos[2]) { now.scrollLeft = pos[0]; now.scrollTop = pos[1]; }
 }
 
 const salesCol = r => (r.on_hold || !MONTHS.includes(monthOf(r.target_launch)) ? 'hold' : monthOf(r.target_launch));
-const pddCol = r => (r.on_hold ? 'hold' : !r.ev.month ? 'nodate' : r.ev.month > MONTHS.at(-1) ? 'later' : r.ev.month);
-const colOf = r => (VIEW.value === 'sales' ? salesCol : pddCol)(r);
-const COL = { hold: 'On Hold', nodate: 'Chưa có ngày', later: 'Sau 2027' };
-const colName = m => COL[m] || monthLabel(m);
+const pddCol = r => (r.on_hold ? null : r.ev.month);
+const colOf = boardMonth;
+const colName = m => (m === 'hold' ? 'On Hold' : monthLabel(m));
+const dayVN = t => dateLabel(new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }));
+const movedText = r => (!r.moved_by || !(r.on_hold || moved(r)) ? '' : `<div class="mv"><b>${esc(r.moved_by)}</b> ${r.on_hold ? 'chuyển On Hold' : `dời ${monthLabel(monthOf(r.target_launch))} → ${monthLabel(boardMonth(r))}`}, ${dayVN(r.moved_at)}</div>`);
 const vsText = r => {
   const e = r.ev;
-  if (r.on_hold) return r.target_launch ? `Sales muốn ${monthLabel(monthOf(r.target_launch))} trước khi hold` : '';
-  const m = `Sales muốn ${monthLabel(monthOf(r.target_launch))}`;
+  if (r.on_hold) return r.target_launch ? `Sales plan ${monthLabel(monthOf(r.target_launch))} trước khi hold` : '';
+  const m = `Sales plan ${monthLabel(monthOf(r.target_launch))}`;
   return e.vsSales === 'late' ? `<span class="bad">${m}, trễ ${e.gap} ngày</span>` : e.vsSales === 'ok' ? `${m}, kịp` : m;
 };
 const seqTag = r => (r.priority_seq ? `<span class="seq" title="Ưu tiên">${esc(r.priority_seq.replace(/[[\]]/g, '').replace(/\s*-\s*/, '-'))}</span>` : '');
@@ -154,7 +154,7 @@ function cardHTML(r) {
     <div class="chead">${ph(r.id)}<div><div class="nm">${esc(r.product_name)}</div>
       <div class="sub">${r.idea_code}${r.product_line ? ` · ${esc(r.product_line)}` : ''}${r.sku_qty != null ? ` · <span class="nw">${r.sku_qty} SKU</span>` : ''}</div></div></div>
     <div class="row">${pill(e.sched)}${seqTag(r)}</div>${note}
-    <div class="why">${r.on_hold ? '' : `${r.handover_actual ? 'Đã handover' : 'Handover'} ${dateLabel(e.eta)}<br>`}${vsText(r)}</div>
+    <div class="why">${r.on_hold ? '' : `${r.handover_actual ? 'Đã handover' : 'Handover'} ${dateLabel(e.eta)}<br>`}${vsText(r)}</div>${movedText(r)}
     <div class="row"><span class="step">${esc(e.current ? e.current.name : e.project)}</span><span>${e.done}/${e.total}</span></div>
     <div class="prog"><b style="width:${pct(e)}%"></b></div></div>`;
 }
@@ -162,17 +162,14 @@ function cardHTML(r) {
 const emptyHTML = () => `<div class="msg"><h2>Chưa có sản phẩm nào</h2><p>Nạp file dữ liệu ban đầu (.json) "Cập nhật từ Excel", hoặc "Thêm sản phẩm".</p>${user ? '<label class="btn filebtn">Nạp dữ liệu<input type="file" id="seed" accept=".json,application/json" hidden></label>' : '<button class="btn" type="button" id="seedlogin">Đăng nhập để nạp dữ liệu</button>'}</div>`;
 
 function boardHTML(vis) {
-  const today = todayVN(), sales = VIEW.value === 'sales';
-  const extra = sales ? [] : ['later', 'nodate'].filter(m => vis.some(r => colOf(r) === m));
-  return `<div class="board">${[...MONTHS, ...extra, 'hold'].map(m => {
+  const today = todayVN();
+  return `<div class="board">${[...MONTHS, 'hold'].map(m => {
     const list = vis.filter(r => colOf(r) === m).sort(byPriority), sku = list.reduce((n, r) => n + (r.sku_qty || 0), 0);
-    const late = list.filter(r => r.ev.vsSales === 'late').length, due = COL[m] ? null : requiredHandover(sellFrom(m));
-    const sub = m === 'hold' ? 'Đang pending, chưa chốt lại tháng' : m === 'nodate' ? 'PD&amp;D cần cập nhật ngày handover'
-      : sales ? `${due < today ? 'Đã qua hạn handover' : 'Hạn handover'} ${dateLabel(due)}`
-      : late ? `<span class="bad">${late}/${list.length} trễ so với Sales</span>` : list.length ? 'Kịp tháng Sales muốn' : due ? `Handover trước ${dateLabel(due)}` : '';
+    const due = m === 'hold' ? null : requiredHandover(sellFrom(m));
     return `<section class="colm${m === 'hold' ? ' holdc' : ''}" data-m="${m}" aria-label="${colName(m)}">
-      <div class="mh"><h2>${colName(m)}<small>${list.length} SP · ${sku} SKU</small></h2><p class="${sales && due && due < today ? 'past' : ''}">${sub}</p></div>
-      <div class="cards">${list.map(cardHTML).join('') || `<div class="empty">${user && (sales || m === 'hold') ? 'Kéo thẻ vào đây' : 'Chưa có sản phẩm'}</div>`}</div></section>`;
+      <div class="mh"><h2>${colName(m)}<small>${list.length} SP · ${sku} SKU</small></h2>
+      <p class="${due && due < today ? 'past' : ''}">${due ? `${due < today ? 'Đã qua hạn handover' : 'Hạn handover'} ${dateLabel(due)}` : 'Đang pending, chưa chốt lại tháng'}</p></div>
+      <div class="cards">${list.map(cardHTML).join('') || `<div class="empty">${user ? 'Kéo thẻ vào đây' : 'Chưa có sản phẩm'}</div>`}</div></section>`;
   }).join('')}</div>`;
 }
 
@@ -181,7 +178,7 @@ const COLUMNS = [
   ['prio', 'Ưu tiên', r => priorityRank(r)],
   ['idea_code', 'Idea code', r => r.idea_code],
   ['product_name', 'Sản phẩm', r => r.product_name.toLowerCase()],
-  ['target_launch', 'Sales muốn bán', r => (r.on_hold ? '9' : r.target_launch || '9')],
+  ['target_launch', 'Sales plan', r => (r.on_hold ? '9' : r.target_launch || '9')],
   ['eta', 'PD&D handover', r => r.ev.eta || '9'],
   ['shelf', 'Lên kệ dự kiến', r => r.ev.onShelf || '9'],
   ['gap', 'So với Sales', r => (r.on_hold ? -1e6 : r.ev.gap ?? -1e5)],
@@ -194,6 +191,33 @@ const gapText = r => {
   const g = r.ev.gap;
   return r.on_hold || g == null ? '—' : g > 0 ? `<span class="bad">Trễ ${g} ngày</span>` : g === 0 ? 'Vừa kịp' : `Sớm ${-g} ngày`;
 };
+
+/* Who changed what against the Sales plan */
+let impact = null, impactTeam = '', impactStamp;
+async function loadImpact() {
+  if (impactStamp === stamp) return;
+  impactStamp = stamp;
+  try { impact = await api.loadImpact(); } catch { impactStamp = null; return; }
+  if ($('impact')) $('impact').innerHTML = impactHTML();
+}
+const monthsApart = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5, 7) - +a.slice(5, 7);
+const shift = (n, unit) => (n ? `<span class="${n > 0 ? 'bad' : ''}">${n > 0 ? 'Trễ thêm' : 'Sớm hơn'} ${Math.abs(n)} ${unit}</span>` : '—');
+function impactRow(x) {
+  const r = rows.find(p => p.id === x.project_id); if (!r) return '';
+  const plan = r.target_launch, mon = v => monthLabel(monthOf(v || plan));
+  const [what, effect] = x.f === 'board_month' ? [`Dời thẻ ${mon(x.from)} → ${mon(x.to)}`, plan ? shift(monthsApart(x.from || plan, x.to || plan), 'tháng') : '—']
+    : x.f === 'on_hold' ? [x.to ? 'Chuyển On Hold' : 'Bỏ On Hold', x.to ? '<span class="bad">Tạm dừng</span>' : 'Chạy lại']
+    : x.f === 'target_launch' ? [`Sales plan ${dateLabel(x.from)} → ${dateLabel(x.to)}`, 'Đổi Sales plan']
+    : [`${x.f === 'handover_target' ? 'Ngày handover dự kiến' : 'Ngày handover thực tế'} ${dateLabel(x.from)} → ${dateLabel(x.to)}`, x.from && x.to ? shift(daysBetween(x.from, x.to), 'ngày') : '—'];
+  return `<tr data-id="${r.id}"><td class="n">${new Date(x.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })}</td><td class="n"><b>${esc(x.team)}</b> · ${esc(x.actor)}</td>
+    <td><button type="button" class="nmb">${esc(r.product_name)}</button></td><td>${what}</td><td class="n">${effect}</td></tr>`;
+}
+function impactHTML() {
+  const l = impact || [], shown = l.filter(x => !impactTeam || x.team === impactTeam);
+  return `<h2>Team nào làm thay đổi so với Sales plan</h2><p>Ghi lại mỗi lần dời thẻ, On Hold, đổi ngày handover hoặc đổi Sales plan.</p>
+    <div class="teamf">${['', ...TEAMS].map(t => `<button type="button" class="btn ghost" data-team="${esc(t)}" aria-pressed="${impactTeam === t}">${esc(t || 'Tất cả')} <b>${l.filter(x => !t || x.team === t).length}</b></button>`).join('')}</div>
+    <div class="tw imp"><table><thead><tr><th>Lúc</th><th>Team</th><th>Sản phẩm</th><th>Thay đổi</th><th>Ảnh hưởng</th></tr></thead><tbody>${shown.map(impactRow).join('') || `<tr><td colspan="5" class="empty">${impact ? 'Chưa có thay đổi nào' : 'Đang tải…'}</td></tr>`}</tbody></table></div>`;
+}
 
 function overviewHTML(vis) {
   const base = rows.filter(r => visible(r, true));
@@ -225,6 +249,7 @@ function overviewHTML(vis) {
     <section class="panel"><h2>Sản phẩm đang nằm ở step nào</h2><p>Không tính thẻ On Hold và thẻ đã handover.</p>
       <div class="hb">${byStep.map(([k, v]) => `<span class="lb">${esc(k)}</span><span class="one" style="width:${(v / smax) * 100}%" title="${esc(k)}: ${v}"></span><span class="num">${v}</span>`).join('') || '<span class="empty">Không có dữ liệu</span>'}</div></section>
   </div>
+  <section class="panel" id="impact">${impactHTML()}</section>
   <div class="tw"><table><thead><tr>${COLUMNS.map(([k, l]) => `<th aria-sort="${sort.k === k ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" data-sort="${k}">${esc(l)}${sort.k === k ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead>
   <tbody>${list.map(r => `<tr data-id="${r.id}"><td class="n">${seqTag(r) || (r.sale_priority != null ? `P${r.sale_priority}` : '—')}</td><td class="n">${r.idea_code}</td><td><button type="button" class="nmb">${esc(r.product_name)}</button><div class="sub">${esc(r.product_line || '')}</div></td>
     <td class="n">${r.on_hold ? '—' : monthLabel(monthOf(r.target_launch))}</td>
@@ -249,12 +274,7 @@ let dragId = null;
 async function moveTo(id, m) {
   const r = rows.find(x => x.id === id);
   if (!r || colOf(r) === m) return;
-  if (VIEW.value !== 'sales' && m !== 'hold') {
-    if (!r.on_hold) return toast('Cột này tính theo ngày PD&D handover. Muốn đổi thì mở thẻ sửa ngày handover.', true);
-    if (r.target_launch) return write(() => api.saveProject(user, id, { on_hold: false }), `${r.product_name}: đã bỏ On Hold`);
-  }
-  const patch = m === 'hold' ? { on_hold: true } : { on_hold: false, target_launch: `${m}-01` };
-  await write(() => api.saveProject(user, id, patch), `${r.product_name} → ${m === 'hold' ? 'On Hold' : monthLabel(m)}`);
+  await write(() => api.saveProject(user, id, movePatch(r, m)), `${r.product_name} → ${colName(m)}, ghi nhận team ${user.team}`);
 }
 M.addEventListener('dragstart', e => { const c = e.target.closest?.('.card'); if (!c || !user) return; dragId = +c.dataset.id; c.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; });
 M.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.over,.dragging').forEach(x => x.classList.remove('over', 'dragging')); });
@@ -265,11 +285,12 @@ M.addEventListener('dragover', e => {
 });
 M.addEventListener('drop', e => { const c = e.target.closest('.colm'); if (!c || !dragId) return; e.preventDefault(); const id = dragId; dragId = null; moveTo(id, c.dataset.m); });
 M.addEventListener('click', e => {
-  const t = e.target.closest('[data-tile],[data-vs],[data-sort],[data-id]');
+  const t = e.target.closest('[data-tile],[data-vs],[data-sort],[data-team],[data-id]');
   if (!t) return;
   if ('tile' in t.dataset) { F.sched.value = t.dataset.tile; if (!t.dataset.tile) F.gap.value = ''; render(); }
   else if (t.dataset.vs) { F.gap.value = F.gap.value === t.dataset.vs ? '' : t.dataset.vs; render(); }
   else if (t.dataset.sort) { const k = t.dataset.sort; sort = { k, dir: sort.k === k ? -sort.dir : 1 }; render(); }
+  else if ('team' in t.dataset) { impactTeam = t.dataset.team; $('impact').innerHTML = impactHTML(); }
   else openCard(+t.dataset.id);
 });
 
@@ -279,7 +300,7 @@ M.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') &&
 // [key, label, type, width]; order follows the NPD Plan 2027 tab
 const SALES = [
   ['product_name', 'Product Name *', 'text', 2], ['product_line', 'Product Line', 'list'], ['activity_type', 'Activity Type', 'activity'],
-  ['target_launch', 'Target Launch Date *', 'launch'], ['actual_launch', 'Actual Launch Date', 'date'], ['sales_request_date', 'Sales Request Date', 'date'], ['sale_pic', 'Sale PIC', 'list'],
+  ['target_launch', 'Target Launch Date *', 'launch'], ['board_month', 'Tháng trên board', 'month'], ['actual_launch', 'Actual Launch Date', 'date'], ['sales_request_date', 'Sales Request Date', 'date'], ['sale_pic', 'Sale PIC', 'list'],
   ['market', 'Market', 'list'], ['platform', 'Platform', 'list'], ['channel', 'Channel', 'list'], ['packaging_tier', 'Packaging Tier', 'list'],
   ['sale_target', 'Sale Target', 'area', 2], ['sale_priority', 'Sale Priority', 'int'], ['priority_seq', 'Chuỗi ưu tiên, ví dụ [Mar] - 02', 'text'], ['market_size', 'Market Size US YTD 2026', 'text'], ['ref_link', 'Ref Link', 'url'],
 ];
@@ -301,6 +322,10 @@ function field([k, label, type, w], r) {
     return `<label class="${cls}">${label}<select data-k="${k}" ${dis}><option value="">Chưa chọn</option>${ACTIVITY.map(a => `<option${a === v ? ' selected' : ''}>${a}</option>`).join('')}</select>${src}</label>`;
   }
   if (type === 'area') return `<label class="${cls}">${esc(label)}<textarea data-k="${k}" maxlength="4000" ${dis}>${esc(v)}</textarea></label>`;
+  if (type === 'month') {
+    if (!r.id) return '';
+    return `<label class="${cls}">${label}<select data-k="${k}" ${r.on_hold ? 'disabled' : dis}><option value="">Theo Sales plan</option>${MONTHS.map(m => `<option value="${m}-01"${m === monthOf(v) ? ' selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></label>`;
+  }
   if (type === 'launch') return `<label class="${cls}">${label}<input type="date" data-k="${k}" value="${esc(v)}" min="${MONTHS[0]}-01" max="${lastDay(MONTHS.at(-1))}" ${dis}></label>`;
   const t = { int: 'type="number" min="0" step="1"', date: 'type="date"', url: 'type="url" placeholder="https://"' }[type] || 'type="text" maxlength="200"';
   const go = type === 'url' && /^https?:\/\//i.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Mở link</a>` : '';
@@ -316,7 +341,7 @@ function headHTML(r) {
   const e = r.ev;
   return `${ph(r.id)}<div><h2 id="ctitle">${esc(r.product_name)}</h2>
     <div class="facts"><span>${r.idea_code}</span>${r.product_line ? `<span>${esc(r.product_line)}</span>` : ''}<span>Project status <b>${e.project}</b></span><span>Step <b>${esc(e.current?.name || '—')}</b></span><span>Market size <b>${esc(r.market_size || '—')}</b></span>${r.priority_seq ? `<span>Ưu tiên <b>${esc(r.priority_seq)}</b></span>` : ''}</div>
-    <div class="facts"><span>PD&amp;D ${r.handover_actual ? 'đã handover' : 'handover'} <b>${dateLabel(e.eta)}</b></span>${r.on_hold ? '' : `<span>Lên kệ dự kiến <b>${dateLabel(e.onShelf)}</b></span><span>Kịp bán từ <b>${monthLabel(e.feasible)}</b></span><span>${vsText(r)}</span>`}</div>
+    <div class="facts"><span>PD&amp;D ${r.handover_actual ? 'đã handover' : 'handover'} <b>${dateLabel(e.eta)}</b></span>${r.on_hold ? '' : `<span>Lên kệ dự kiến <b>${dateLabel(e.onShelf)}</b></span><span>Kịp bán từ <b>${monthLabel(e.feasible)}</b></span><span>${vsText(r)}</span>`}</div>${movedText(r)}
     <div class="facts">${pill(e.sched)}<span>${esc(e.why)}</span></div></div>
     <button class="x" type="button" data-a="close" aria-label="Đóng">×</button>`;
 }
@@ -378,7 +403,7 @@ async function drawLog(id) {
   try {
     const l = await api.loadLog(id), box = $('log');
     if (!box || open?.id !== id) return;
-    const show = (f, v) => (v == null || v === '' ? 'trống' : v === true ? 'có' : v === false ? 'không' : /^\d{4}-\d\d-\d\d$/.test(v) ? dateLabel(v) : String(v).length > 160 ? `${String(v).slice(0, 160)}…` : v);
+    const show = (f, v) => (f === 'board_month' && !v ? 'theo Sales plan' : v == null || v === '' ? 'trống' : v === true ? 'có' : v === false ? 'không' : f === 'board_month' ? monthLabel(monthOf(v)) : /^\d{4}-\d\d-\d\d$/.test(v) ? dateLabel(v) : String(v).length > 160 ? `${String(v).slice(0, 160)}…` : v);
     box.innerHTML = l.map(x => `<li><b>${esc(x.actor)}</b> · ${esc(x.team)} <time>${new Date(x.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })}</time>${x.changes.map(c =>
       c.f === 'created' ? '<p>Tạo thẻ</p>' : c.f === 'image' ? '<p>Đổi ảnh</p>' : c.f === 'step_added' ? `<p>Thêm step: ${esc(c.to)}</p>` : c.f === 'step_removed' ? `<p>Xóa step: ${esc(c.from)}</p>`
         : `<p>${esc(c.step ? `${defs.find(d => d.key === c.step)?.name || c.name}, ${LABEL[c.f]}` : LABEL[c.f] || c.f)}: ${esc(show(c.f, c.from))} → ${esc(show(c.f, c.to))}</p>`).join('')}</li>`).join('') || '<li>Chưa có thay đổi nào.</li>';
@@ -423,7 +448,7 @@ D.addEventListener('click', async e => {
   }
   if (a === 'hold') {
     if (r.on_hold && !r.target_launch) { open.tab = 'info'; drawCard(); return toast('Chọn Target Launch Date trước khi bỏ On Hold', true); }
-    await write(() => api.saveProject(user, r.id, { on_hold: !r.on_hold }), r.on_hold ? `Đã đưa về ${monthLabel(monthOf(r.target_launch))}` : 'Đã chuyển sang On Hold');
+    await write(() => api.saveProject(user, r.id, { on_hold: !r.on_hold }), r.on_hold ? `Đã đưa về ${monthLabel(monthOf(r.board_month || r.target_launch))}` : 'Đã chuyển sang On Hold');
     if (open) refreshCard();
   }
   if (a === 'archive' && confirm(`Xóa thẻ "${r.product_name}" khỏi board?`)) { if (await write(() => api.saveProject(user, r.id, { archived: true }), 'Đã xóa thẻ')) D.close(); }
@@ -462,9 +487,9 @@ $('fclear').onclick = () => { Object.values(F).forEach(el => { el.value = ''; })
 const newCard = () => { open = { id: null, tab: 'info', draft: {} }; drawCard(); $('card').showModal(); };
 $('bnew').onclick = () => (user ? newCard() : login(newCard));
 $('bcsv').onclick = () => {
-  const head = ['Idea Code', 'Product Name', 'Product Line', 'Objective Group', 'Activity Type', 'Sale Target', 'Market', 'Platform', 'Channel', 'Sale Priority', 'Sale PIC', 'SKU Qty', 'PD&D PIC', 'Market Size', 'Ưu tiên', 'Target Launch Date', 'Hạn để kịp Sales', 'PD&D Target Handover Date', 'PD&D Actual Handover Date', 'Lên kệ dự kiến', 'Lệch (ngày)', 'Kịp bán từ', 'Schedule Status', 'Lý do', 'Current Step', 'Project Status', 'Comments / Feedback', ...defs.map(d => d.name)];
+  const head = ['Idea Code', 'Product Name', 'Product Line', 'Objective Group', 'Activity Type', 'Sale Target', 'Market', 'Platform', 'Channel', 'Sale Priority', 'Sale PIC', 'SKU Qty', 'PD&D PIC', 'Market Size', 'Ưu tiên', 'Target Launch Date', 'Tháng trên board', 'Người dời thẻ', 'Hạn để kịp Sales', 'PD&D Target Handover Date', 'PD&D Actual Handover Date', 'Lên kệ dự kiến', 'Lệch (ngày)', 'Kịp bán từ', 'Schedule Status', 'Lý do', 'Current Step', 'Project Status', 'Comments / Feedback', ...defs.map(d => d.name)];
   const data = rows.filter(r => visible(r)).sort(byPriority).map(r => [r.idea_code, r.product_name, r.product_line, r.objective_group, r.activity_type || r.activity_source, r.sale_target, r.market, r.platform, r.channel, r.sale_priority, r.sale_pic, r.sku_qty, r.pdd_pic,
-    r.market_size, r.priority_seq, r.target_launch, r.ev.required, r.handover_target, r.handover_actual, r.ev.onShelf, r.ev.gap, r.ev.feasible, SCHED[r.ev.sched].label, r.ev.why, r.ev.current?.name, r.ev.project, r.comments, ...defs.map(d => steps[r.id]?.[d.key]?.status || 'Not yet')]);
+    r.market_size, r.priority_seq, r.target_launch, colName(colOf(r)), r.on_hold || moved(r) ? r.moved_by : '', r.ev.required, r.handover_target, r.handover_actual, r.ev.onShelf, r.ev.gap, r.ev.feasible, SCHED[r.ev.sched].label, r.ev.why, r.ev.current?.name, r.ev.project, r.comments, ...defs.map(d => steps[r.id]?.[d.key]?.status || 'Not yet')]);
   const cell = v => { // a leading = + - @ would run as a formula in Excel
     let s = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@\t]/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -473,9 +498,6 @@ $('bcsv').onclick = () => {
   Object.assign(document.createElement('a'), { href: url, download: `npd-2027-${todayVN()}.csv` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-VIEW.value = localStorage.getItem('npd-view') === 'sales' ? 'sales' : 'pdd';
-VIEW.addEventListener('change', () => { localStorage.setItem('npd-view', VIEW.value); render(); });
-
 /* ---------- update from the Excel file ---------- */
 const X = $('xl');
 let sheets = null;

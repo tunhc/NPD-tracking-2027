@@ -63,3 +63,9 @@ test('project status and current step are derived from steps', () => {
   assert.equal(ev({}, { a: { status: 'Done' }, z: { status: 'In progress' } }).current.key, 'z');
   assert.equal(ev({ handover_actual: '2027-01-01' }).project, 'Completed');
 });
+test('cards stay in the Sales plan month until a team moves them', () => {
+  const p = { target_launch: '2027-03-28', handover_target: '2027-01-31' };
+  assert.equal(L.boardMonth(p), '2027-03'); assert.equal(L.moved(p), false);
+  const m = { ...p, ...L.movePatch(p, '2027-05') }; assert.equal(L.boardMonth(m), '2027-05'); assert.equal(L.moved(m), true); assert.equal(m.target_launch, p.target_launch);
+  assert.equal(L.movePatch(m, '2027-03').board_month, null); assert.equal(L.boardMonth({ ...m, on_hold: true }), 'hold');
+});

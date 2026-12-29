@@ -60,6 +60,15 @@ test('own steps can be added, edited and removed; standard ones only cancelled',
   await drop(k); assert.equal(await status(id, k), undefined);
   await assert.rejects(drop('mold'), /Cancel/); await assert.rejects(add(' ', 'mold')); await assert.rejects(add('C', 'nope')); await assert.rejects(step(id, 'x9', { status: 'Done' }));
 });
+test('moving a card keeps the Sales plan and records the team', async () => {
+  const plan = String((await get(id)).target_launch);
+  await save(id, { board_month: '2027-07-01' }, 'bao@example.com', 'PD&D');
+  const p = await get(id); assert.equal(p.moved_by, 'bao · PD&D'); assert.equal(String(p.target_launch), plan);
+  await save(id, { market: 'EU' }, 'lan@example.com', 'Sales'); assert.equal((await get(id)).moved_by, 'bao · PD&D');
+  await assert.rejects(save(id, { board_month: '2028-01-01' }));
+  const [, l] = await handle(async (q, a) => (await db.query(q, a)).rows, 'GET', { op: 'impact' });
+  assert.equal(l[0].f, 'board_month'); assert.equal(l[0].team, 'PD&D'); assert.equal(l[0].to, '2027-07-01'); assert.doesNotMatch(JSON.stringify(l), /@/);
+});
 test('API: hides emails, reports readable errors, refuses unknown operations and a second import', async () => {
   const q = async (sql, a) => (await db.query(sql, a)).rows;
   const who = { email: 'lan@example.com', team: 'SGD' };

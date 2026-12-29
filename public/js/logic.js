@@ -78,6 +78,12 @@ export const byPriority = (a, b) => priorityRank(a) - priorityRank(b) || a.idea_
 /** Latest day PD&D can hand over so the product is on sale on the 1st of the launch month. */
 export const requiredHandover = launch => (launch ? addDays(sellFrom(launch), -LEAD_DAYS) : null);
 
+/** Column of a card: the Sales plan, until a team moves it. */
+export const boardMonth = p => (p.on_hold ? 'hold' : monthOf(p.board_month || p.target_launch) || 'hold');
+export const moved = p => !p.on_hold && !!p.board_month && monthOf(p.board_month) !== monthOf(p.target_launch);
+/** Saving a card into column m: a move back to the Sales month is no move at all. */
+export const movePatch = (p, m) => (m === 'hold' ? { on_hold: true } : { on_hold: false, board_month: m === monthOf(p.target_launch) ? null : `${m}-01` });
+
 export const SCHED = {
   delayed: { label: 'Delayed', icon: '✕', rank: 0 },
   risk: { label: 'At Risk', icon: '!', rank: 1 },
@@ -131,7 +137,7 @@ export function evaluate(p, steps, defs, today) {
   else if (p.risk_flag) { sched = 'risk'; why = 'PD&D tự báo rủi ro'; }
   else { sched = 'ok'; why = 'Đúng tiến độ handover'; }
   const vsSales = p.on_hold ? null : gap == null ? 'none' : gap > 0 ? 'late' : 'ok';
-  // Month the product can really be sold; when PD&D is early, still the month Sales asked for
+  // Month the product can really be sold; when PD&D is early, still the month Sales asked for. Cards do not move to it by themselves.
   const month = !feasible ? null : target && feasible < monthOf(target) ? monthOf(target) : feasible;
 
   return { project, sched, why, target, required, eta, onShelf, gap, vsSales, feasible, month, current, done, total: active.length, due, late };
