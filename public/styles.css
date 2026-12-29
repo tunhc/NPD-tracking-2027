@@ -116,17 +116,11 @@ dialog[open]{display:flex;flex-direction:column}
 .dtabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
 .db{overflow:auto;padding:16px 18px 20px;flex:1}
 .ro{background:var(--col);border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:14px}
-fieldset{border:0;padding:0;margin:0 0 22px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-legend{font:700 17px "Plus Jakarta Sans",sans-serif;padding:0;margin-bottom:10px}
-.f{display:grid;gap:4px;align-content:start;font-size:13px;font-weight:500;color:var(--soft)}
-.f.w2{grid-column:span 2}.f.w4{grid-column:1/-1}
-@media(max-width:720px){fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}.dh{grid-template-columns:64px 1fr auto}.dh .ph{width:64px;height:64px}}
-.f input:not([type=checkbox]),.f select,.f textarea,.st select,.st input,.lf input,.lf select{min-height:40px;border:1.5px solid var(--line);border-radius:9px;background:var(--card);padding:6px 9px;width:100%;color:var(--ink);font-weight:400;font-size:15px}
-.f textarea{min-height:84px;resize:vertical;line-height:1.4}
+@media(max-width:720px){.dh{grid-template-columns:64px 1fr auto}.dh .ph{width:64px;height:64px}}
+.st select,.st input,.lf input,.lf select{min-height:40px;border:1.5px solid var(--line);border-radius:9px;background:var(--card);padding:6px 9px;width:100%;color:var(--ink);font-weight:400;font-size:15px}
 :disabled{opacity:1!important;-webkit-text-fill-color:currentColor}
-.f input:disabled,.f select:disabled,.f textarea:disabled,.st :disabled{background:transparent;border-color:transparent;padding-left:0;resize:none}
-.f small{font-weight:400}.f a{color:var(--ink)}
-.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);min-height:40px}
+.st :disabled{background:transparent;border-color:transparent;padding-left:0;resize:none}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);min-height:34px;padding:0 7px}
 .chk input{width:18px;height:18px;accent-color:var(--accent)}
 .st{display:grid;grid-template-columns:26px minmax(150px,1.3fr) 130px 150px minmax(160px,2fr);gap:6px 10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .st.hd{color:var(--soft);font-size:12.5px;font-weight:600;padding-top:0}
@@ -164,3 +158,19 @@ dialog.mid{width:min(620px,calc(100% - 20px))}.acts{display:flex;gap:8px;justify
 .xres{max-height:50vh;overflow:auto;display:grid;gap:8px;font-size:14px}.xres h3{font-size:15px}.xres ul{margin:0;padding-left:20px;display:grid;gap:5px}.xres small{display:block;color:var(--soft)}
 .mv{font-size:12px;line-height:1.35;color:var(--ink);border-left:3px solid var(--brand-2);padding-left:7px}.dh .mv{font-size:13.5px;margin-top:8px}
 .teamf{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.teamf [aria-pressed=true]{border-color:var(--accent)}.imp{max-height:320px;overflow:auto}
+
+/* "Thông tin": a table, label cell and value cell; the control only shows its box when hovered or focused */
+.tbl{margin-bottom:20px}.tbl h3{font-size:16px;margin-bottom:8px}
+.tbl .g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.gh{background:var(--brand);color:#fff;padding:7px 12px;font-size:13px}
+.f{display:grid;grid-template-columns:184px minmax(0,1fr);background:var(--card);font-size:14px}.f.w2{grid-column:1/-1}
+.f .k{background:color-mix(in srgb,var(--col) 60%,var(--card));color:var(--soft);font-weight:600;font-size:13px;line-height:1.3;padding:11px 12px}
+.f .v{display:flex;flex-wrap:wrap;align-items:center;align-content:start;gap:0 10px;padding:3px 5px}
+.f .v>input:not([type=checkbox]),.f select,.f textarea{flex:1 1 0;min-height:34px;border:1.5px solid transparent;border-radius:7px;background:transparent;padding:4px 7px;color:var(--ink);font-size:14.5px}
+.f select{background:var(--card)}
+.f textarea{field-sizing:content;resize:none;line-height:1.45;padding-top:6px;max-height:320px}
+.f :is(input,select,textarea):enabled:hover{border-color:var(--line)}.f :is(input,select,textarea):enabled:focus{border-color:var(--accent);outline:0}
+.f select:disabled{appearance:none}.f ::placeholder,.f input[type=date][value=""]{color:var(--soft);opacity:.75}
+.f small{flex-basis:100%;color:var(--soft);padding:0 7px 4px}.f a{color:var(--ink);font-weight:600;font-size:13px;padding-right:7px}
+@media(max-width:720px){.tbl .g{grid-template-columns:minmax(0,1fr)}.gh{display:none}.f{grid-template-columns:118px minmax(0,1fr)}.f .k{padding:11px 9px}}
+@supports not (field-sizing:content){.f textarea{resize:vertical;min-height:84px}}

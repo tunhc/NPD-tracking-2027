@@ -297,42 +297,42 @@ M.addEventListener('click', e => {
 M.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card')) { e.preventDefault(); openCard(+e.target.dataset.id); } });
 
 /* ---------- card detail ---------- */
-// [key, label, type, width]; order follows the NPD Plan 2027 tab
-const SALES = [
-  ['product_name', 'Product Name *', 'text', 2], ['product_line', 'Product Line', 'list'], ['activity_type', 'Activity Type', 'activity'],
-  ['target_launch', 'Target Launch Date *', 'launch'], ['board_month', 'Tháng trên board', 'month'], ['actual_launch', 'Actual Launch Date', 'date'], ['sales_request_date', 'Sales Request Date', 'date'], ['sale_pic', 'Sale PIC', 'list'],
-  ['market', 'Market', 'list'], ['platform', 'Platform', 'list'], ['channel', 'Channel', 'list'], ['packaging_tier', 'Packaging Tier', 'list'],
-  ['sale_target', 'Sale Target', 'area', 2], ['sale_priority', 'Sale Priority', 'int'], ['priority_seq', 'Chuỗi ưu tiên, ví dụ [Mar] - 02', 'text'], ['market_size', 'Market Size US YTD 2026', 'text'], ['ref_link', 'Ref Link', 'url'],
+// The "Thông tin" table: [heading, [[key, label, type, width]], two column heads]. Width 2 takes a whole row.
+const INFO = [
+  ['Sản phẩm', [
+    ['product_name', 'Product Name *', 'text', 2], ['product_line', 'Product Line', 'list'], ['activity_type', 'Activity Type', 'activity'],
+    ['market', 'Market', 'list'], ['platform', 'Platform', 'list'], ['channel', 'Channel', 'list'], ['packaging_tier', 'Packaging Tier', 'list'],
+    ['sku_qty', 'SKU Qty', 'int'], ['objective_group', 'Objective Group', 'list'], ['market_size', 'Market Size US YTD 2026', 'text', 2]]],
+  ['Thời gian', [
+    ['target_launch', 'Target Launch Date *', 'launch'], ['handover_target', 'Target Handover Date', 'date'],
+    ['board_month', 'Tháng trên board', 'month'], ['handover_actual', 'Actual Handover Date', 'date'],
+    ['actual_launch', 'Actual Launch Date', 'date'], ['pdd_start', 'PD&D Start Date', 'date'],
+    ['sales_request_date', 'Sales Request Date', 'date'], ['risk_flag', 'PD&D báo rủi ro', 'check']], ['Sales', 'PD&D']],
+  ['Phụ trách và ưu tiên', [
+    ['sale_pic', 'Sale PIC', 'list'], ['pdd_pic', 'PD&D PIC', 'list'], ['sale_priority', 'Sale Priority', 'int'], ['impl_priority', 'Implementation Priority', 'int'],
+    ['priority_seq', 'Chuỗi ưu tiên', 'text'], ['my_priority', "Anh Mỹ's Priority", 'text']]],
+  ['Nội dung và comment', [
+    ['sale_target', 'Sale Target', 'area', 2], ['proposed_solution', 'Proposed Solution', 'area', 2], ['pdd_comment', 'PD&D comment', 'area', 2],
+    ['comments', 'Comments / Feedback', 'area', 2], ['my_comment', "Anh Mỹ's comment", 'area', 2]]],
+  ['Link', [['ref_link', 'Ref Link', 'url', 2], ['ba_report', 'BA Report', 'url', 2], ['document_link', 'Document Link', 'url', 2], ['mail_title', 'Mail Title', 'text', 2]]],
 ];
-const PDD = [
-  ['pdd_pic', 'PD&D PIC', 'list'], ['pdd_start', 'PD&D Start Date', 'date'], ['handover_target', 'PD&D Target Handover Date', 'date'], ['handover_actual', 'PD&D Actual Handover Date', 'date'],
-  ['objective_group', 'Objective Group', 'list'], ['sku_qty', 'SKU Qty', 'int'], ['impl_priority', 'Implementation Priority', 'int'], ['risk_flag', 'PD&D báo rủi ro', 'check'],
-  ['proposed_solution', 'Proposed Solution', 'area', 2], ['pdd_comment', 'PD&D comment', 'area', 2],
-  ['comments', 'Comments / Feedback', 'area', 2], ['my_comment', "Anh Mỹ's comment", 'area', 2],
-  ['my_priority', "Anh Mỹ's Priority", 'text'], ['ba_report', 'BA Report', 'url'], ['document_link', 'Document Link', 'url'], ['mail_title', 'Mail Title', 'text'],
-];
-const LABEL = { ...Object.fromEntries([...SALES, ...PDD].map(f => [f[0], f[1].replace(' *', '').replace(/, ví dụ.*/, '')])), activity_source: 'Activity Type', on_hold: 'On Hold', archived: 'Đã xóa', image: 'Ảnh', status: 'trạng thái', due: 'deadline', note: 'note' };
+const LABEL = { ...Object.fromEntries(INFO.flatMap(x => x[1]).map(f => [f[0], f[1].replace(' *', '')])), activity_source: 'Activity Type', on_hold: 'On Hold', archived: 'Đã xóa', image: 'Ảnh', status: 'trạng thái', due: 'deadline', note: 'note' };
 const OG = ['NPD', 'PAD', 'MEX', 'PIM', 'PEX', 'PCO', 'PCS', 'PLM'];
 
-function field([k, label, type, w], r) {
-  const v = r[k] ?? '', dis = user ? '' : 'disabled', cls = `f${w ? ` w${w}` : ''}`;
-  if (type === 'check') return `<div class="f"><span>${esc(label)}</span><label class="chk"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''} ${dis}>Có rủi ro trễ</label></div>`;
-  if (type === 'activity') {
-    const src = !v && r.activity_source ? `<small>Trong Excel: ${esc(r.activity_source)}</small>` : '';
-    return `<label class="${cls}">${label}<select data-k="${k}" ${dis}><option value="">Chưa chọn</option>${ACTIVITY.map(a => `<option${a === v ? ' selected' : ''}>${a}</option>`).join('')}</select>${src}</label>`;
-  }
-  if (type === 'area') return `<label class="${cls}">${esc(label)}<textarea data-k="${k}" maxlength="4000" ${dis}>${esc(v)}</textarea></label>`;
-  if (type === 'month') {
-    if (!r.id) return '';
-    return `<label class="${cls}">${label}<select data-k="${k}" ${r.on_hold ? 'disabled' : dis}><option value="">Theo Sales plan</option>${MONTHS.map(m => `<option value="${m}-01"${m === monthOf(v) ? ' selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></label>`;
-  }
-  if (type === 'launch') return `<label class="${cls}">${label}<input type="date" data-k="${k}" value="${esc(v)}" min="${MONTHS[0]}-01" max="${lastDay(MONTHS.at(-1))}" ${dis}></label>`;
-  const t = { int: 'type="number" min="0" step="1"', date: 'type="date"', url: 'type="url" placeholder="https://"' }[type] || 'type="text" maxlength="200"';
+function control(k, type, v, r) {
+  const at = `data-k="${k}" ${user ? '' : 'disabled'}`;
+  if (type === 'check') return `<span class="chk"><input type="checkbox" ${at} ${v ? 'checked' : ''}>Có rủi ro trễ</span>`;
+  if (type === 'activity') return `<select ${at}><option value="">${user ? 'Chưa chọn' : ''}</option>${ACTIVITY.map(a => `<option${a === v ? ' selected' : ''}>${a}</option>`).join('')}</select>${!v && r.activity_source ? `<small>Trong Excel: ${esc(r.activity_source)}</small>` : ''}`;
+  if (type === 'area') return `<textarea ${at} rows="1" maxlength="4000">${esc(v)}</textarea>`;
+  if (type === 'month') return !r.id ? '<span class="chk">Theo Sales plan</span>' : `<select ${at} ${r.on_hold ? 'disabled' : ''}><option value="">Theo Sales plan</option>${MONTHS.map(m => `<option value="${m}-01"${m === monthOf(v) ? ' selected' : ''}>${monthLabel(m)}</option>`).join('')}</select>`;
+  if (type === 'launch') return `<input type="date" ${at} value="${esc(v)}" min="${MONTHS[0]}-01" max="${lastDay(MONTHS.at(-1))}">`;
+  const t = { int: 'type="number" min="0" step="1"', date: 'type="date"', url: `type="url"${user ? ' placeholder="https://"' : ''}` }[type] || `type="text" maxlength="200"${k === 'priority_seq' && user ? ' placeholder="[Mar] - 02"' : ''}`;
   const go = type === 'url' && /^https?:\/\//i.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">Mở link</a>` : '';
-  const list = type === 'list' ? `list="dl-${k}"` : '';
   const opts = type !== 'list' ? '' : `<datalist id="dl-${k}">${[...new Set([...(k === 'objective_group' ? OG : []), ...rows.map(x => x[k])])].filter(Boolean).sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
-  return `<label class="${cls}">${esc(label)}<input ${t} ${list} data-k="${k}" value="${esc(v)}" ${dis}>${go}${opts}</label>`;
+  return `<input ${t} ${opts && `list="dl-${k}"`} ${at} value="${esc(v)}">${go}${opts}`;
 }
+const field = ([k, label, type, w], r) => `<label class="f${w ? ' w2' : ''}"><span class="k">${esc(label)}</span><span class="v">${control(k, type, r[k] ?? '', r)}</span></label>`;
+const infoHTML = r => INFO.map(([h, list, heads]) => `<section class="tbl"><h3>${h}</h3><div class="g">${(heads || []).map(x => `<b class="gh">${esc(x)}</b>`).join('')}${list.map(f => field(f, r)).join('')}</div></section>`).join('');
 
 function openCard(id, tab = 'steps') { open = { id, tab }; drawCard(); const d = $('card'); if (!d.open) d.showModal(); }
 const cur = () => (open?.id ? rows.find(r => r.id === open.id) : null);
@@ -364,8 +364,7 @@ const addHTML = () => (user ? `<form class="addst" id="addst"><b>Thêm step</b><
 function bodyHTML(r) {
   if (open.tab === 'steps') return `${roBar()}<div class="st hd"><span></span><span>Step</span><span>Trạng thái</span><span>Deadline</span><span>Note</span></div>${stepsOf(defs, steps[r.id]).map((d, i) => stepHTML(d, i, r)).join('')}${addHTML()}`;
   if (open.tab === 'log') return '<ul class="log" id="log"><li>Đang tải…</li></ul>';
-  return `${roBar()}<fieldset><legend>Sales Requirements</legend>${SALES.map(f => field(f, r)).join('')}</fieldset>
-    <fieldset><legend>PD&amp;D Implementation Plan</legend>${PDD.map(f => field(f, r)).join('')}</fieldset>`;
+  return roBar() + infoHTML(r);
 }
 function drawCard() {
   const d = $('card');
