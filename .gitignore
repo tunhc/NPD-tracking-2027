@@ -1,0 +1,7 @@
+node_modules/
+.vercel/
+.env*
+# product data never goes in this repo (it may be public)
+data/
+*.xlsx
+*seed*

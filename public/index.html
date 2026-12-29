@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>NPD Launch Tracking 2027</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2306222e'/><rect x='6' y='8' width='5' height='16' rx='2' fill='%238fd3ff'/><rect x='13.5' y='8' width='5' height='10' rx='2' fill='%23fff'/><rect x='21' y='8' width='5' height='13' rx='2' fill='%23ff2e7e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>NPD Launch 2027</h1>
+      <nav class="tabs" aria-label="Trang">
+        <a href="#board" data-page="board">Board theo tháng</a>
+        <a href="#overview" data-page="overview">Tiến độ vs plan</a>
+      </nav>
+    </div>
+    <div class="who" id="who"></div>
+  </div>
+  <div class="bar" id="bar">
+    <input id="fq" type="search" placeholder="Tìm tên hoặc idea code" aria-label="Tìm sản phẩm">
+    <select id="fpl" aria-label="Product line"></select>
+    <select id="fsched" aria-label="Schedule status"></select>
+    <select id="fact" aria-label="Activity type"></select>
+    <button class="btn ghost" id="fclear" type="button" hidden>Bỏ lọc</button>
+    <span class="sep"></span>
+    <span class="count" id="count" role="status"></span>
+    <button class="btn ghost" id="bcsv" type="button">Tải CSV</button>
+    <button class="btn" id="bnew" type="button">+ Thêm sản phẩm</button>
+  </div>
+</header>
+<main id="main"><p class="msg">Đang tải…</p></main>
+<dialog id="card" aria-labelledby="ctitle"></dialog>
+<dialog id="login" class="small" aria-labelledby="ltitle"></dialog>
+<div class="toast" id="toast" role="status" popover="manual"></div>
+<script src="config.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

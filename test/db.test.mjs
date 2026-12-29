@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDb } from '../scripts/local-db.mjs';
+
+const db = await createDb();
+const save = (id, patch, email = 'lan@example.com', team = 'Sales') =>
+  db.query('select npd_save_project($1,$2,$3,$4) id', [email, team, id, JSON.stringify(patch)]).then(r => r.rows[0].id);
+const step = (id, key, patch) =>
+  db.query('select npd_save_step($1,$2,$3,$4,$5)', ['bao@example.com', 'PD&D', id, key, JSON.stringify(patch)]);
+const get = async id => (await db.query('select * from npd_projects where id=$1', [id])).rows[0];
+const status = async (id, k) => (await db.query('select status from npd_steps where project_id=$1 and step_key=$2', [id, k])).rows[0]?.status;
+const id = await save(null, { product_name: 'A', target_launch: '2027-05-31' });
+
+test('idea codes are assigned in sequence and cannot be set', async () => {
+  assert.equal((await get(id)).idea_code, 27000001);
+  const b = await save(null, { product_name: 'B', target_launch: '2027-06-30', idea_code: 5 });
+  assert.equal((await get(b)).idea_code, 27000002);
+});
+test('a patch changes only the given keys, logs before/after, blanks become null', async () => {
+  await save(id, { market: 'US', sku_qty: 3 });
+  await save(id, { market: '' });
+  const p = await get(id);
+  assert.equal(p.market, null);
+  assert.equal(p.sku_qty, 3);
+  const l = (await db.query('select actor, team, changes from npd_log where project_id=$1 order by id desc limit 1', [id])).rows[0];
+  assert.deepEqual(l, { actor: 'lan', team: 'Sales', changes: [{ f: 'market', from: 'US', to: null }] });
+});
+test('invalid email, team, month, activity and step status are refused', async () => {
+  await assert.rejects(save(id, { market: 'x' }, 'nope'), /Email/);
+  await assert.rejects(save(id, { market: 'x' }, 'a@b.co', 'HR'), /Team/);
+  await assert.rejects(save(id, { target_launch: '2027-01-31' }), /launch_in_plan/);
+  await assert.rejects(save(id, { target_launch: null }), /launch_in_plan/);
+  await assert.rejects(save(id, { activity_type: 'Other' }));
+  await assert.rejects(step(id, 'mold', { status: 'Maybe' }));
+});
+test('On Hold keeps the launch date', async () => {
+  await save(id, { on_hold: true });
+  const p = await get(id);
+  assert.equal(p.on_hold, true);
+  assert.ok(p.target_launch);
+  await save(id, { on_hold: false });
+});
+test('PD Handover step and actual handover date stay in sync both ways', async () => {
+  await step(id, 'pd_handover', { status: 'Done' });
+  assert.ok((await get(id)).handover_actual);
+  await step(id, 'pd_handover', { status: 'In progress' });
+  assert.equal((await get(id)).handover_actual, null);
+  await save(id, { handover_actual: '2027-02-01' });
+  assert.equal(await status(id, 'pd_handover'), 'Done');
+  await save(id, { handover_actual: null });
+  assert.equal(await status(id, 'pd_handover'), 'In progress');
+});
+test('the browser role cannot write tables directly or read full emails', async () => {
+  await assert.rejects(db.query("update npd_projects set market='x'"), /permission denied/);
+  await assert.rejects(db.query("insert into npd_log (project_id, actor_email, team, changes) values (1,'a','Sales','[]')"), /permission denied/);
+  await assert.rejects(db.query('select actor_email from npd_log'), /permission denied/);
+});
