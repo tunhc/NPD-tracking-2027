@@ -1,6 +1,5 @@
--- NPD tracking 2027.
--- Anyone with the link can read. All writes go through the npd_save_* functions,
--- which require an email + team and record every change in npd_log.
+-- NPD tracking 2027. Runs by itself the first time the API meets an empty database (lib/db.js).
+-- Only the API talks to the database; writes go through npd_save_*, which record who changed what.
 -- NOTE: the email is self-declared, not verified. It is an audit label, not real security.
 
 create table npd_step_defs (
@@ -86,7 +85,7 @@ create table npd_steps (
   project_id bigint not null references npd_projects(id) on delete cascade,
   step_key   text   not null references npd_step_defs(key),
   status     text   not null default 'Not yet' check (status in ('Not yet','In progress','Done','Hold','N/A')),
-  due        date,
+  due        date,  -- manual override; null = automatic deadline (public/js/logic.js)
   note       text check (length(note) <= 2000),
   updated_at timestamptz not null default now(),
   updated_by text,
@@ -104,19 +103,6 @@ create table npd_log (
 );
 create index npd_log_project on npd_log (project_id, id desc);
 
--- Read-only for the browser; full emails are not exposed.
-alter table npd_step_defs enable row level security;
-alter table npd_projects  enable row level security;
-alter table npd_steps     enable row level security;
-alter table npd_log       enable row level security;
-create policy read_all on npd_step_defs for select to anon, authenticated using (true);
-create policy read_all on npd_projects  for select to anon, authenticated using (true);
-create policy read_all on npd_steps     for select to anon, authenticated using (true);
-create policy read_all on npd_log       for select to anon, authenticated using (true);
-revoke all on npd_step_defs, npd_projects, npd_steps, npd_log from anon, authenticated;
-grant select on npd_step_defs, npd_projects, npd_steps to anon, authenticated;
-grant select (id, project_id, at, actor, team, changes) on npd_log to anon, authenticated;
-
 create function npd_check_actor(p_email text, p_team text) returns text
 language plpgsql immutable set search_path = '' as $$
 declare e text := lower(trim(coalesce(p_email, '')));
@@ -132,7 +118,7 @@ end $$;
 
 -- Create (p_id null) or patch a card. Only the keys present in p_patch change.
 create function npd_save_project(p_email text, p_team text, p_id bigint, p_patch jsonb) returns bigint
-language plpgsql security definer set search_path = '' as $$
+language plpgsql set search_path = '' as $$
 declare
   e text := public.npd_check_actor(p_email, p_team);
   allowed text[] := array['product_name','product_line','objective_group','activity_type','sale_target','market',
@@ -196,7 +182,7 @@ begin
 end $$;
 
 create function npd_save_step(p_email text, p_team text, p_project bigint, p_step text, p_patch jsonb) returns void
-language plpgsql security definer set search_path = '' as $$
+language plpgsql set search_path = '' as $$
 declare
   e text := public.npd_check_actor(p_email, p_team);
   o public.npd_steps; n public.npd_steps; diff jsonb;
@@ -228,8 +214,19 @@ begin
   end if;
 end $$;
 
-revoke all on function npd_check_actor(text, text) from public, anon, authenticated;
-revoke all on function npd_save_project(text, text, bigint, jsonb) from public;
-revoke all on function npd_save_step(text, text, bigint, text, jsonb) from public;
-grant execute on function npd_save_project(text, text, bigint, jsonb) to anon, authenticated;
-grant execute on function npd_save_step(text, text, bigint, text, jsonb) to anon, authenticated;
+-- First load of the Excel data; refuses to run once any card exists.
+create function npd_import(p jsonb) returns int
+language plpgsql set search_path = '' as $$
+declare r jsonb; pid bigint; n int := 0;
+  cols text := 'idea_code,product_name,product_line,objective_group,activity_type,activity_source,sale_target,market,platform,packaging_tier,channel,sale_priority,sales_request_date,target_launch,actual_launch,sale_pic,ref_link,proposed_solution,pdd_comment,sku_qty,impl_priority,pdd_pic,pdd_start,handover_target,handover_actual,risk_flag,ba_report,document_link,comments,mail_title,my_comment,my_priority,on_hold,image';
+begin
+  if exists (select 1 from public.npd_projects) then raise exception 'already loaded'; end if;
+  for r in select * from jsonb_array_elements(p) loop
+    execute format('insert into public.npd_projects (%1$s) select %1$s from jsonb_populate_record(null::public.npd_projects, $1) returning id', cols)
+      into pid using r;
+    insert into public.npd_steps (project_id, step_key, status, updated_by)
+      select pid, key, value, 'Excel' from jsonb_each_text(r->'steps');
+    n := n + 1;
+  end loop;
+  return n;
+end $$;

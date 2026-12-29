@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { handle } from '../lib/handler.js';
 import { createDb } from '../scripts/local-db.mjs';
 
 const db = await createDb();
@@ -50,8 +51,17 @@ test('PD Handover step and actual handover date stay in sync both ways', async (
   await save(id, { handover_actual: null });
   assert.equal(await status(id, 'pd_handover'), 'In progress');
 });
-test('the browser role cannot write tables directly or read full emails', async () => {
-  await assert.rejects(db.query("update npd_projects set market='x'"), /permission denied/);
-  await assert.rejects(db.query("insert into npd_log (project_id, actor_email, team, changes) values (1,'a','Sales','[]')"), /permission denied/);
-  await assert.rejects(db.query('select actor_email from npd_log'), /permission denied/);
+test('API: hides emails, reports readable errors, refuses unknown operations and a second import', async () => {
+  const q = async (sql, a) => (await db.query(sql, a)).rows;
+  const who = { email: 'lan@example.com', team: 'SGD' };
+  const [, data] = await handle(q, 'GET', { op: 'data' });
+  assert.equal(data.defs.length, 23); assert.equal(data.projects.length, 2);
+  assert.match(data.projects[0].target_launch, /^2027-\d\d-\d\d$/); assert.ok(!('image' in data.projects[0]));
+  const [, log] = await handle(q, 'GET', { op: 'log', id: String(id) });
+  assert.ok(log.length); assert.doesNotMatch(JSON.stringify(log), /@/);
+  assert.equal((await handle(q, 'POST', { op: 'project' }, { ...who, id, patch: { target_launch: '2028-01-01' } }))[0], 400);
+  assert.match((await handle(q, 'POST', { op: 'project' }, { email: 'x', team: 'SGD', id, patch: { market: 'x' } }))[1].message, /Email/);
+  assert.equal((await handle(q, 'GET', { op: 'constructor' }))[0], 404);
+  assert.equal((await handle(q, 'GET', { op: 'project' }))[0], 404);
+  assert.equal((await handle(q, 'POST', { op: 'import' }, { ...who, rows: [] }))[0], 400);
 });

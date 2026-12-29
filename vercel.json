@@ -1,15 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "echo skip",
   "buildCommand": "echo static",
   "outputDirectory": "public",
+  "functions": { "api/npd.js": { "includeFiles": "db/**", "maxDuration": 15 } },
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
       { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
-      { "key": "Cache-Control", "value": "no-cache" }
+      { "key": "X-Frame-Options", "value": "SAMEORIGIN" }
     ] }
   ]
 }
