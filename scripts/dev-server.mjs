@@ -14,7 +14,7 @@ else {
   const db = await (await import('./local-db.mjs')).createDb(process.env.NPD_SEED);
   query = async (sql, params) => (await db.query(sql, params)).rows;
 }
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
