@@ -23,27 +23,42 @@ test('handover limit is 72 days before the 1st of the launch month', () => {
   assert.equal(L.requiredHandover('2027-03-28'), '2026-12-19');
 });
 test('months run Mar..Dec', () => { assert.equal(L.MONTHS[0], '2027-03'); assert.equal(L.MONTHS.at(-1), '2027-12'); });
-test('schedule status', () => {
+test('status follows PD&D own handover; lateness against Sales is separate', () => {
   const ok = ev({ handover_target: '2027-02-18' });
-  assert.equal(ok.sched, 'ok'); assert.equal(ok.onShelf, '2027-05-01'); assert.equal(ok.gap, 0); assert.equal(ok.feasible, '2027-05');
+  assert.equal(ok.sched, 'ok'); assert.equal(ok.onShelf, '2027-05-01'); assert.equal(ok.gap, 0); assert.equal(ok.month, '2027-05'); assert.equal(ok.vsSales, 'ok');
   const r = ev({ handover_target: '2027-03-31' });
-  assert.equal(r.sched, 'risk'); assert.equal(r.gap, 41); assert.equal(r.feasible, '2027-07');
-  assert.equal(ev({ handover_target: null }).sched, 'noeta');
-  assert.equal(ev({ handover_target: '2027-02-18', risk_flag: true }).sched, 'risk');
-  assert.equal(ev({}, {}, '2027-02-19').sched, 'delayed');
+  assert.equal(r.sched, 'ok'); assert.equal(r.gap, 41); assert.equal(r.vsSales, 'late'); assert.equal(r.month, '2027-07');
+  const early = ev({ handover_target: '2027-01-05' }, {}, '2026-11-01');
+  assert.equal(early.feasible, '2027-04'); assert.equal(early.month, '2027-05'); // Sales asked for May
+  assert.equal(ev({ handover_target: null }).sched, 'noeta'); assert.equal(ev({ handover_target: null }).vsSales, 'none');
+  assert.equal(ev({ risk_flag: true }).sched, 'risk');
   const old = ev({ handover_target: '2026-02-28' });
-  assert.equal(old.sched, 'delayed'); assert.equal(old.gap, null); assert.equal(old.feasible, null);
-  const h = ev({ on_hold: true }); assert.equal(h.sched, 'hold'); assert.deepEqual(h.late, []);
+  assert.equal(old.sched, 'delayed'); assert.equal(old.gap, null); assert.equal(old.month, null);
+  const h = ev({ on_hold: true }); assert.equal(h.sched, 'hold'); assert.equal(h.vsSales, null); assert.deepEqual(h.late, []);
   assert.equal(ev({ handover_actual: '2027-02-10' }).sched, 'done');
   // market_research is due 2027-01-14 for this handover
-  const defs2 = ['market_research', 'pd_handover'].map(key => ({ key, name: key }));
-  const late = L.evaluate({ ...base, handover_target: '2027-02-18' }, {}, defs2, '2027-01-15');
-  assert.deepEqual(late.late, ['market_research']); assert.equal(late.sched, 'risk');
-  assert.deepEqual(L.evaluate({ ...base, handover_target: '2027-02-18' }, { market_research: { status: 'Done' } }, defs2, '2027-01-15').late, []);
+  const defs2 = ['market_research', 'pd_handover'].map(key => ({ key, name: key })), t = '2027-01-15', q = { ...base, handover_target: '2027-02-18' };
+  assert.deepEqual(L.evaluate(q, {}, defs2, t).late, ['market_research']); assert.equal(L.evaluate(q, {}, defs2, t).sched, 'risk');
+  for (const status of ['Done', 'Cancel']) assert.deepEqual(L.evaluate(q, { market_research: { status } }, defs2, t).late, []);
+});
+test('an untouched step before the current one is not reported late', () => {
+  const d = ['market_research', 'mold', 'pd_handover'].map(key => ({ key, name: key })), p = { ...base, handover_target: '2027-01-31' };
+  assert.deepEqual(L.evaluate(p, { mold: { status: 'In progress' } }, d, '2026-12-29').late, []);
+  assert.deepEqual(L.evaluate(p, { mold: { status: 'In progress' } }, d, '2027-01-19').late, ['mold']);
+});
+test('cards follow the priority chain, then Sale Priority', () => {
+  const l = [{ idea_code: 5, sale_priority: 2 }, { idea_code: 4, sale_priority: 1 }, { idea_code: 3, priority_seq: '[Apr] - 01', sale_priority: 1 },
+    { idea_code: 2, priority_seq: '[Mar] - 08' }, { idea_code: 1, priority_seq: '[Mar] - 02' }, { idea_code: 6 }];
+  assert.deepEqual(l.sort(L.byPriority).map(x => x.idea_code), [1, 2, 3, 4, 5, 6]);
+});
+test('a step added to one card sits after its step and can be late', () => {
+  const s = { x1: { step_key: 'x1', name: 'Logo', after_key: 'a', due: '2026-12-01' } }, d = L.stepsOf(defs, s);
+  assert.deepEqual(d.map(x => x.key), ['a', 'x1', 'b', 'pd_handover', 'z']);
+  const e = L.evaluate(base, s, d, '2026-12-29'); assert.deepEqual(e.late, ['x1']); assert.equal(e.total, 5);
 });
 test('project status and current step are derived from steps', () => {
   assert.equal(ev({}).project, 'Not Started'); assert.equal(ev({}).current, null);
-  const r = ev({}, { a: { status: 'Done' }, z: { status: 'N/A' } });
+  const r = ev({}, { a: { status: 'Done' }, z: { status: 'Cancel' } });
   assert.equal(r.project, 'In Progress'); assert.equal(r.current.key, 'b'); assert.equal(r.done, 1); assert.equal(r.total, 3);
   assert.equal(ev({}, { a: { status: 'Done' }, z: { status: 'In progress' } }).current.key, 'z');
   assert.equal(ev({ handover_actual: '2027-01-01' }).project, 'Completed');

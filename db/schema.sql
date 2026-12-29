@@ -71,10 +71,14 @@ create table npd_projects (
   mail_title         text,
   my_comment         text,
   my_priority        text,
+  -- Meeting Notes tab
+  market_size        text,
+  priority_seq       text,           -- '[Mar] - 02': the order cards are sorted in
   on_hold            boolean not null default false,
   archived           boolean not null default false,
   image              text check (image is null or (image like 'data:image/jpeg;base64,%' and length(image) < 200000)),
   image_rev          int not null default 0,
+  excel              jsonb,          -- values last seen in the Excel file, so a sync only applies what changed there
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
   constraint launch_in_plan check (on_hold or archived or
@@ -83,13 +87,16 @@ create table npd_projects (
 
 create table npd_steps (
   project_id bigint not null references npd_projects(id) on delete cascade,
-  step_key   text   not null references npd_step_defs(key),
-  status     text   not null default 'Not yet' check (status in ('Not yet','In progress','Done','Hold','N/A')),
+  step_key   text   not null,  -- npd_step_defs.key, or 'x…' for a step added to this card only
+  name       text check (length(trim(name)) between 1 and 120),
+  after_key  text references npd_step_defs(key),
+  status     text   not null default 'Not yet' check (status in ('Not yet','In progress','Done','Hold','Cancel')),
   due        date,  -- manual override; null = automatic deadline (public/js/logic.js)
   note       text check (length(note) <= 2000),
   updated_at timestamptz not null default now(),
   updated_by text,
-  primary key (project_id, step_key)
+  primary key (project_id, step_key),
+  check ((step_key like 'x%') = (name is not null))
 );
 
 create table npd_log (
@@ -124,7 +131,7 @@ declare
   allowed text[] := array['product_name','product_line','objective_group','activity_type','sale_target','market',
     'platform','packaging_tier','channel','sale_priority','sales_request_date','target_launch','actual_launch','sale_pic',
     'ref_link','proposed_solution','pdd_comment','sku_qty','impl_priority','pdd_pic','pdd_start','handover_target',
-    'handover_actual','risk_flag','ba_report','document_link','comments','mail_title','my_comment','my_priority',
+    'handover_actual','risk_flag','ba_report','document_link','comments','mail_title','my_comment','my_priority','market_size','priority_seq',
     'on_hold','archived','image'];
   before jsonb; patch jsonb; cols text; pid bigint := p_id; diff jsonb; code int;
 begin
@@ -189,8 +196,11 @@ declare
 begin
   perform 1 from public.npd_projects where id = p_project for update;
   if not found then raise exception 'Không tìm thấy thẻ' using errcode = 'P0002'; end if;
-  insert into public.npd_steps (project_id, step_key) values (p_project, p_step) on conflict do nothing;
+  if exists (select 1 from public.npd_step_defs where key = p_step) then
+    insert into public.npd_steps (project_id, step_key) values (p_project, p_step) on conflict do nothing;
+  end if;
   select * into o from public.npd_steps where project_id = p_project and step_key = p_step;
+  if o.step_key is null then raise exception 'Không tìm thấy step' using errcode = 'P0002'; end if;
   update public.npd_steps set
       status = case when p_patch ? 'status' then p_patch->>'status' else status end,
       due    = case when p_patch ? 'due'    then nullif(p_patch->>'due','')::date else due end,
@@ -206,7 +216,7 @@ begin
   end if;
   update public.npd_projects set updated_at = now() where id = p_project;
 
-  select jsonb_agg(jsonb_build_object('f', k, 'step', p_step, 'from', to_jsonb(o)->k, 'to', to_jsonb(n)->k)) into diff
+  select jsonb_agg(jsonb_build_object('f', k, 'step', p_step, 'name', o.name, 'from', to_jsonb(o)->k, 'to', to_jsonb(n)->k)) into diff
     from unnest(array['status','due','note']) k
     where to_jsonb(o)->k is distinct from to_jsonb(n)->k;
   if diff is not null then
@@ -214,11 +224,60 @@ begin
   end if;
 end $$;
 
+-- A step that only this product needs.
+create function npd_add_step(p_email text, p_team text, p_project bigint, p_name text, p_after text) returns text
+language plpgsql set search_path = '' as $$
+declare e text := public.npd_check_actor(p_email, p_team); k text; nm text := trim(coalesce(p_name, ''));
+begin
+  perform 1 from public.npd_projects where id = p_project for update;
+  if not found then raise exception 'Không tìm thấy thẻ' using errcode = 'P0002'; end if;
+  if length(nm) not between 1 and 120 then raise exception 'Tên step từ 1 đến 120 ký tự' using errcode = '22023'; end if;
+  if not exists (select 1 from public.npd_step_defs where key = p_after) then raise exception 'Chọn vị trí cho step' using errcode = '22023'; end if;
+  select 'x' || (coalesce(max(substr(step_key, 2)::int), 0) + 1) into k
+    from public.npd_steps where project_id = p_project and step_key like 'x%';
+  insert into public.npd_steps (project_id, step_key, name, after_key, updated_by)
+    values (p_project, k, nm, p_after, split_part(e,'@',1) || ' · ' || p_team);
+  update public.npd_projects set updated_at = now() where id = p_project;
+  insert into public.npd_log (project_id, actor_email, team, changes)
+    values (p_project, e, p_team, jsonb_build_array(jsonb_build_object('f','step_added','to',nm)));
+  return k;
+end $$;
+
+create function npd_drop_step(p_email text, p_team text, p_project bigint, p_step text) returns void
+language plpgsql set search_path = '' as $$
+declare e text := public.npd_check_actor(p_email, p_team); nm text;
+begin
+  delete from public.npd_steps where project_id = p_project and step_key = p_step and step_key like 'x%' returning name into nm;
+  if nm is null then raise exception 'Chỉ xóa được step tự thêm; step có sẵn thì chọn Cancel' using errcode = '22023'; end if;
+  update public.npd_projects set updated_at = now() where id = p_project;
+  insert into public.npd_log (project_id, actor_email, team, changes)
+    values (p_project, e, p_team, jsonb_build_array(jsonb_build_object('f','step_removed','from',nm)));
+end $$;
+
+-- One card of an Excel sync (lib/excel.js works out the patch), all or nothing.
+create function npd_excel_card(p_email text, p_team text, p_id bigint, p_code int, p_patch jsonb, p_steps jsonb, p_excel jsonb) returns bigint
+language plpgsql set search_path = '' as $$
+declare pid bigint := p_id; k text; v text;
+begin
+  if pid is null then
+    perform pg_advisory_xact_lock(270000);
+    if exists (select 1 from public.npd_projects where excel->>'product_name' = p_excel->>'product_name' and excel->>'src' = p_excel->>'src' and excel->>'nth' = p_excel->>'nth'
+        and (p_code is null or idea_code = p_code)) then return null; end if; -- another sync just made it
+  end if;
+  if pid is null or p_patch <> '{}' then pid := public.npd_save_project(p_email, p_team, pid, p_patch); end if;
+  if p_id is null and p_code is not null then update public.npd_projects set idea_code = p_code where id = pid; end if;
+  for k, v in select * from jsonb_each_text(p_steps) loop
+    perform public.npd_save_step(p_email, p_team, pid, k, jsonb_build_object('status', v));
+  end loop;
+  update public.npd_projects set excel = p_excel, activity_source = p_excel->>'activity_source', updated_at = now() where id = pid;
+  return pid;
+end $$;
+
 -- First load of the Excel data; refuses to run once any card exists.
 create function npd_import(p jsonb) returns int
 language plpgsql set search_path = '' as $$
 declare r jsonb; pid bigint; n int := 0;
-  cols text := 'idea_code,product_name,product_line,objective_group,activity_type,activity_source,sale_target,market,platform,packaging_tier,channel,sale_priority,sales_request_date,target_launch,actual_launch,sale_pic,ref_link,proposed_solution,pdd_comment,sku_qty,impl_priority,pdd_pic,pdd_start,handover_target,handover_actual,risk_flag,ba_report,document_link,comments,mail_title,my_comment,my_priority,on_hold,image';
+  cols text := 'idea_code,product_name,product_line,objective_group,activity_type,activity_source,sale_target,market,platform,packaging_tier,channel,sale_priority,sales_request_date,target_launch,actual_launch,sale_pic,ref_link,proposed_solution,pdd_comment,sku_qty,impl_priority,pdd_pic,pdd_start,handover_target,handover_actual,risk_flag,ba_report,document_link,comments,mail_title,my_comment,my_priority,market_size,priority_seq,on_hold,image,excel';
 begin
   if exists (select 1 from public.npd_projects) then raise exception 'already loaded'; end if;
   for r in select * from jsonb_array_elements(p) loop

@@ -3,7 +3,7 @@ export const PLAN_YEAR = 2027;
 export const MONTHS = Array.from({ length: 10 }, (_, i) => `${PLAN_YEAR}-${String(i + 3).padStart(2, '0')}`); // Mar..Dec
 export const ACTIVITY = ['New Design - New pattern', 'New Design - New variation', 'New Upgrade', 'New Product', 'PVIA'];
 export const TEAMS = ['PD&D', 'Sourcing', 'Sales', 'SGD'];
-export const STEP_STATUS = ['Not yet', 'In progress', 'Done', 'Hold', 'N/A'];
+export const STEP_STATUS = ['Not yet', 'In progress', 'Done', 'Hold', 'Cancel'];
 
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = n => String(n).padStart(2, '0');
@@ -62,6 +62,19 @@ export function deadlines(handover, steps = {}) {
   return out;
 }
 
+/** The standard steps, plus the ones added to this card placed after the step they follow. */
+export function stepsOf(defs, steps = {}) {
+  const own = Object.values(steps).filter(s => s.name).sort((a, b) => a.step_key.slice(1) - b.step_key.slice(1));
+  return defs.flatMap(d => [d, ...own.filter(s => s.after_key === d.key).map(s => ({ key: s.step_key, name: s.name, pos: d.pos, own: true }))]);
+}
+
+/** '[Mar] - 02' -> 302. Cards outside the chain follow it, by Sale Priority. */
+export function priorityRank(p) {
+  const m = /([a-z]{3})\W+(\d+)/i.exec(p.priority_seq || ''), i = m ? MN.findIndex(x => x.toLowerCase() === m[1].toLowerCase()) : -1;
+  return i >= 0 ? (i + 1) * 100 + +m[2] : 5000 + (p.sale_priority ?? 99);
+}
+export const byPriority = (a, b) => priorityRank(a) - priorityRank(b) || a.idea_code - b.idea_code;
+
 /** Latest day PD&D can hand over so the product is on sale on the 1st of the launch month. */
 export const requiredHandover = launch => (launch ? addDays(sellFrom(launch), -LEAD_DAYS) : null);
 
@@ -83,7 +96,7 @@ export const SCHED = {
  */
 export function evaluate(p, steps, defs, today) {
   const st = k => steps[k]?.status || 'Not yet';
-  const active = defs.filter(d => st(d.key) !== 'N/A');
+  const active = defs.filter(d => st(d.key) !== 'Cancel');
   const done = active.filter(d => st(d.key) === 'Done').length;
   const lastDone = active.findLastIndex(d => st(d.key) === 'Done');
   const current = active.find(d => st(d.key) === 'In progress')
@@ -101,23 +114,25 @@ export function evaluate(p, steps, defs, today) {
   const onShelf = p.on_hold || !eta || stale ? null : p.actual_launch || due.commercialized;
   const gap = target && onShelf ? daysBetween(target, onShelf) : null; // >0 = later than Sales wants
   const feasible = onShelf ? (onShelf.endsWith('-01') ? monthOf(onShelf) : addMonths(monthOf(onShelf), 1)) : null;
-  const isLate = (d, i) => !p.on_hold && due[d.key] < today && !['Done', 'N/A'].includes(st(d.key))
+  for (const d of defs) if (d.own && steps[d.key].due && !p.on_hold) due[d.key] = steps[d.key].due;
+  // Excel often gives only the current step, so an untouched step before it counts as passed, not late
+  const curAt = defs.indexOf(current);
+  const isLate = (d, i) => !(st(d.key) === 'Not yet' && i < curAt) && !p.on_hold && due[d.key] < today && !['Done', 'Cancel'].includes(st(d.key))
     && !(p.handover_actual && i <= defs.findIndex(x => x.key === 'pd_handover'));
   const late = defs.filter(isLate).map(d => d.key);
 
+  // Schedule status compares PD&D with PD&D's own handover date. Being later than Sales wants is separate (`gap`).
   let sched, why;
-  const next = feasible ? `, kịp bán từ ${monthLabel(feasible)}` : '';
   if (p.on_hold) { sched = 'hold'; why = 'Đang pending'; }
-  else if (p.handover_actual) {
-    sched = 'done';
-    why = gap > 0 ? `Lên kệ dự kiến ${dateLabel(onShelf)}, trễ ${gap} ngày` : `Lên kệ dự kiến ${dateLabel(onShelf)}, kịp tháng Sales muốn bán`;
-  } else if (p.handover_target && stale) { sched = 'delayed'; why = `Đã quá ngày PD&D dự kiến ${dateLabel(p.handover_target)}`; }
-  else if (required && today > required) { sched = 'delayed'; why = `Đã quá hạn handover ${dateLabel(required)}${next}`; }
+  else if (p.handover_actual) { sched = 'done'; why = `Đã handover ${dateLabel(p.handover_actual)}`; }
   else if (!p.handover_target) { sched = 'noeta'; why = 'PD&D chưa điền ngày handover'; }
-  else if (gap > 0) { sched = 'risk'; why = `Lên kệ trễ ${gap} ngày${next}`; }
+  else if (stale) { sched = 'delayed'; why = `Đã quá ngày handover ${dateLabel(p.handover_target)}`; }
   else if (late.length) { sched = 'risk'; why = `${late.length} step đã quá deadline`; }
   else if (p.risk_flag) { sched = 'risk'; why = 'PD&D tự báo rủi ro'; }
-  else { sched = 'ok'; why = `Lên kệ dự kiến ${dateLabel(onShelf)}`; }
+  else { sched = 'ok'; why = 'Đúng tiến độ handover'; }
+  const vsSales = p.on_hold ? null : gap == null ? 'none' : gap > 0 ? 'late' : 'ok';
+  // Month the product can really be sold; when PD&D is early, still the month Sales asked for
+  const month = !feasible ? null : target && feasible < monthOf(target) ? monthOf(target) : feasible;
 
-  return { project, sched, why, target, required, eta, onShelf, gap, feasible, current, done, total: active.length, due, late };
+  return { project, sched, why, target, required, eta, onShelf, gap, vsSales, feasible, month, current, done, total: active.length, due, late };
 }

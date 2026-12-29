@@ -27,17 +27,21 @@
 <div class="bar" id="bar">
     <input id="fq" type="search" placeholder="Tìm tên hoặc idea code" aria-label="Tìm sản phẩm">
     <select id="fpl" aria-label="Product line"></select>
+    <select id="fview" aria-label="Xếp cột theo"><option value="pdd">Cột: tháng PD&amp;D kịp bán</option><option value="sales">Cột: tháng Sales muốn</option></select>
+    <select id="fgap" aria-label="So với Sales"><option value="">Kịp và trễ so với Sales</option><option value="late">Trễ so với Sales</option><option value="ok">Kịp tháng Sales</option><option value="none">Chưa tính được</option></select>
     <select id="fsched" aria-label="Schedule status"></select>
     <select id="fact" aria-label="Activity type"></select>
     <button class="btn ghost" id="fclear" type="button" hidden>Bỏ lọc</button>
     <span class="sep"></span>
     <span class="count" id="count" role="status"></span>
+    <button class="btn ghost" id="bxl" type="button">Cập nhật từ Excel</button>
     <button class="btn ghost" id="bcsv" type="button">Tải CSV</button>
     <button class="btn" id="bnew" type="button">+ Thêm sản phẩm</button>
 </div>
 <main id="main"><p class="msg">Đang tải…</p></main>
 <dialog id="card" aria-labelledby="ctitle"></dialog>
 <dialog id="login" class="small" aria-labelledby="ltitle"></dialog>
+<dialog id="xl" class="mid" aria-labelledby="xtitle"></dialog>
 <div class="toast" id="toast" role="status" popover="manual"></div>
 <script type="module" src="js/app.js"></script>
 </body>

@@ -147,10 +147,18 @@ legend{font:700 17px "Plus Jakarta Sans",sans-serif;padding:0;margin-bottom:10px
 .teams label:has(:checked){border-color:var(--accent)}.teams input{accent-color:var(--accent);width:auto;min-height:0}
 .toast{position:fixed;inset:auto auto 20px 50%;translate:-50% 0;margin:0;border:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px)}
 .toast.err{background:#b3202a;color:#fff}
-@media(max-width:720px){.bar input{width:100%}.bar select{flex:1;max-width:none}.count{width:100%}.sep{display:none}.board{grid-auto-columns:min(82vw,280px)}}
+@media(max-width:720px){.bar input{width:100%}.bar select{flex:1 1 40%;max-width:none}.count{width:100%}.sep{display:none}.board{grid-auto-columns:min(82vw,280px)}}
 @media(max-width:720px){dialog#card{overflow:auto}.db{overflow:visible;flex:none}.df{position:sticky;bottom:0;background:var(--card)}.st:not(:has(input[type=date]:enabled)) .note[value=""]{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{#bar,.who{display:none}.ov,.board{overflow:visible}}
 .due{display:grid;gap:2px}.due .link,.due small{font-size:12px;text-align:left;color:var(--soft)}
 .msg h2{margin-bottom:8px}.filebtn{display:inline-flex;align-items:center}
 @media(max-width:720px){.top{padding-bottom:12px}}
+.seq{font-weight:700;color:var(--ink);background:var(--col);border-radius:6px;padding:1px 7px;white-space:nowrap}
+.hb.three{grid-template-columns:auto minmax(0,1fr) auto auto}.hb .hd{font-size:12px;color:var(--soft)}
+.st.off .t span{color:var(--soft);text-decoration:line-through}.nw{white-space:nowrap}
+.st .drop{grid-column:2;font-size:12px;text-align:left}
+.addst{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding-top:14px;font-size:14px}
+.addst input,.addst select{min-height:40px;border:1.5px solid var(--line);border-radius:9px;background:var(--card);padding:6px 9px}.addst input{flex:1 1 200px}.addst label{display:flex;gap:8px;align-items:center}
+dialog.mid{width:min(620px,calc(100% - 20px))}.acts{display:flex;gap:8px;justify-content:flex-end}#xl .lf{overflow:auto}.lf label.filebtn{display:inline-flex}
+.xres{max-height:50vh;overflow:auto;display:grid;gap:8px;font-size:14px}.xres h3{font-size:15px}.xres ul{margin:0;padding-left:20px;display:grid;gap:5px}.xres small{display:block;color:var(--soft)}

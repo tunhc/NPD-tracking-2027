@@ -16,3 +16,6 @@ export const loadLog = id => call({ op: 'log', id });
 export const saveProject = (u, id, patch) => call({ op: 'project' }, { ...u, id, patch });
 export const saveStep = (u, id, step, patch) => call({ op: 'step' }, { ...u, id, step, patch });
 export const importRows = (u, rows) => call({ op: 'import' }, { ...u, rows });
+export const addStep = (u, id, name, after) => call({ op: 'addstep' }, { ...u, id, name, after });
+export const dropStep = (u, id, step) => call({ op: 'dropstep' }, { ...u, id, step });
+export const syncExcel = (u, sheets, dry) => call({ op: 'sync' }, { ...u, sheets, dry });

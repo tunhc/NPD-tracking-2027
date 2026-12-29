@@ -51,6 +51,15 @@ test('PD Handover step and actual handover date stay in sync both ways', async (
   await save(id, { handover_actual: null });
   assert.equal(await status(id, 'pd_handover'), 'In progress');
 });
+test('own steps can be added, edited and removed; standard ones only cancelled', async () => {
+  const add = (n, a) => db.query('select npd_add_step($1,$2,$3,$4,$5) k', ['a@b.co', 'SGD', id, n, a]).then(r => r.rows[0].k);
+  const drop = k => db.query('select npd_drop_step($1,$2,$3,$4)', ['a@b.co', 'SGD', id, k]);
+  const k = await add('Logo', 'mold'); assert.equal(k, 'x1'); assert.equal(await add('B', 'mold'), 'x2');
+  await step(id, k, { status: 'Done', due: '2027-02-01' }); assert.equal(await status(id, k), 'Done');
+  await step(id, 'mold', { status: 'Cancel' }); assert.equal(await status(id, 'mold'), 'Cancel');
+  await drop(k); assert.equal(await status(id, k), undefined);
+  await assert.rejects(drop('mold'), /Cancel/); await assert.rejects(add(' ', 'mold')); await assert.rejects(add('C', 'nope')); await assert.rejects(step(id, 'x9', { status: 'Done' }));
+});
 test('API: hides emails, reports readable errors, refuses unknown operations and a second import', async () => {
   const q = async (sql, a) => (await db.query(sql, a)).rows;
   const who = { email: 'lan@example.com', team: 'SGD' };
